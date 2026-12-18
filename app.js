@@ -1,3 +1,15 @@
+function vaultCategory(item){
+ const name=item.name.toLowerCase();
+ if(/portrait/.test(name))return 'portraits';
+ if(/rank_?up|ascensi|awaken|token|_gem/.test(name))return 'items';
+ if(/crystal|gatcha/.test(name))return 'crystals';
+ if(/background|wallpaper|loading_screen|^bg_/.test(name))return 'backgrounds';
+ if(/relic/.test(name))return 'relics';
+ if(/emote|emoji/.test(name))return 'emotes';
+ if(/currency|gold_icon|units_icon/.test(name))return 'money';
+ if(/icon|badge/.test(name))return 'icons';
+ return 'others';
+}
 'use strict';
 const REPO='TheShori/mcoc-extractor', API=`https://api.github.com/repos/${REPO}`;
 const $=id=>document.getElementById(id), format=n=>new Intl.NumberFormat('es-ES').format(n);
@@ -44,7 +56,7 @@ async function render(){
  if(dl.length){$('downloads').append(el('span','',version.baseline?'Descargar versión inicial:':'Descargar solo los originales nuevos:'));for(const d of dl){const a=el('a','',`${d.name} (${size(d.bytes)})`);a.href=safeGithub(d.url);a.target='_blank';a.rel='noopener';$('downloads').append(a);}if(dl.length>1)$('downloads').append(el('span','','Guarda todas las partes juntas y abre .001 con 7-Zip.'));}
  let ids=scope==='archive'?Object.keys(catalog.items):scope==='all'?version.present:version.new;
  const query=$('search').value.toLocaleLowerCase().trim(),kind=$('kind').value;
- ids=ids.filter(id=>{const i=catalog.items[id];return i&&(kind==='all'||i.kind===kind)&&(!query||`${i.name} ${i.origin}`.toLocaleLowerCase().includes(query));});
+ ids=ids.filter(id=>{const i=catalog.items[id];return i&&(kind==='all'||i.kind===kind||vaultCategory(i)===kind||(kind==='atlas'&&i.origin?.includes('::Atlas:')))&&(!query||`${i.name} ${i.origin}`.toLocaleLowerCase().includes(query));});
  $('resultsCount').textContent=format(ids.length);
  if(!ids.length){empty(scope==='new'&&!query&&kind==='all'?'No hay recursos nuevos':'No hay coincidencias',scope==='new'&&!query&&kind==='all'?'Todos los recursos de esta versión ya estaban en tu archivo.':'Prueba otro nombre o cambia los filtros.',false);return;}
  $('empty').hidden=true;const perPage=36;page=Math.max(0,Math.min(page,Math.ceil(ids.length/perPage)-1));const visible=ids.slice(page*perPage,(page+1)*perPage),newSet=new Set(version.new),cards=new Map();
@@ -55,8 +67,8 @@ async function render(){
  await Promise.all(Array.from({length:Math.min(4,paths.length)},worker));if(thumbError&&epoch===renderEpoch)notice('No se han cargado algunas vistas previas. Pulsa Actualizar para volver a intentarlo.');
 }
 function detail(item){$('detailImage').replaceChildren();if(thumbnails.has(item.id)){const image=el('img');image.src=thumbnails.get(item.id);image.alt=item.name;$('detailImage').append(image);}else $('detailImage').append(el('span','placeholder',item.kind==='video'?'▷':'◇'));$('detailKind').textContent=item.kind==='video'?'VÍDEO':'IMAGEN';$('detailName').textContent=item.name;$('detailMeta').textContent=`${item.extension.toUpperCase()} · ${size(item.bytes)}${item.width?` · ${item.width} × ${item.height} píxeles`:''}`;const first=catalog.versions.find(v=>v.id===item.first_version);$('detailVersion').textContent='Primera aparición: '+(first?.label||item.first_version);$('detailOrigin').textContent=item.origin;$('detailDownload').href=safeGithub(item.release_url);$('detail').showModal();}
-function renderHistory(){if(!catalog)return;$('history').replaceChildren();for(const v of catalog.versions){const row=el('article','history-row'),left=el('div');left.append(el('h3','',v.label),el('p','',`${new Date(v.created).toLocaleString('es-ES')} · ${format(v.present.length)} recursos únicos`),el('span','history-count',v.baseline?`${format(v.new.length)} recursos iniciales`:`+${format(v.new.length)} novedades · ${format(v.removed?.length||0)} ausentes respecto a la versión anterior`));const button=el('button','outline','Ver recursos →');button.onclick=()=>{version=v;scope='new';page=0;$('versionSelect').value=v.id;render();view('biblioteca');};row.append(left,button);$('history').append(row);}}
-async function chooseFile(f){objectURLs.forEach(URL.revokeObjectURL);objectURLs=[];$('prepared').hidden=true;$('parts').replaceChildren();file=null;$('prepare').disabled=true;if(!f)return;try{if(!/\.(apk|apkm|xapk)$/i.test(f.name))throw Error('Selecciona un archivo APK, APKM o XAPK.');if(f.size>10*1024**3)throw Error('El máximo por subida es 10 GiB.');if(f.size<4)throw Error('El archivo está vacío o incompleto.');const head=new Uint8Array(await f.slice(0,4).arrayBuffer());if(head[0]!==80||head[1]!==75)throw Error('El archivo no parece un paquete APK/APKM válido.');file=f;$('fileInfo').textContent=`${f.name} · ${size(f.size)}`;$('fileInfo').hidden=false;$('prepare').disabled=false;const match=f.name.match(/(?:_|-)(\d+\.\d+(?:\.\d+)?)/);if(match)$('versionName').value='MCOC '+match[1];notice('');}catch(e){notice(e.message);$('fileInfo').hidden=true;}}
+function renderHistory(){if(!catalog)return;$('history').replaceChildren();for(const v of catalog.versions){const row=el('article','history-row'),left=el('div');left.append(el('h3','',v.label),el('p','',`${new Date(v.created).toLocaleString('es-ES')} · ${format(v.present.length)} recursos únicos`),el('span','history-count',v.extra?`ZIP adicional · +${format(v.new.length)} novedades · ${v.summary?.recortes||0} recortes`:v.baseline?`${format(v.new.length)} recursos iniciales`:`+${format(v.new.length)} novedades · ${format(v.removed?.length||0)} ausentes respecto a la versión anterior`));const button=el('button','outline','Ver recursos →');button.onclick=()=>{version=v;scope='new';page=0;$('versionSelect').value=v.id;render();view('biblioteca');};row.append(left,button);$('history').append(row);}}
+async function chooseFile(f){objectURLs.forEach(URL.revokeObjectURL);objectURLs=[];$('prepared').hidden=true;$('parts').replaceChildren();file=null;$('prepare').disabled=true;if(!f)return;try{if(!/\.(apk|apkm|xapk|zip)$/i.test(f.name))throw Error('Selecciona un archivo APK, APKM, XAPK o ZIP.');if(f.size>10*1024**3)throw Error('El máximo por subida es 10 GiB.');if(f.size<4)throw Error('El archivo está vacío o incompleto.');const head=new Uint8Array(await f.slice(0,4).arrayBuffer());if(head[0]!==80||head[1]!==75)throw Error('El archivo no parece un paquete ZIP/APK válido.');file=f;$('fileInfo').textContent=`${f.name} · ${size(f.size)}`;$('fileInfo').hidden=false;$('prepare').disabled=false;const match=f.name.match(/(?:_|-)(\d+\.\d+(?:\.\d+)?)/);if(match)$('versionName').value='MCOC '+match[1];notice('');}catch(e){notice(e.message);$('fileInfo').hidden=true;}}
 $('apk').onchange=e=>chooseFile(e.target.files[0]);
 $('dropzone').ondragover=e=>{e.preventDefault();$('dropzone').classList.add('drag');};$('dropzone').ondragleave=()=>$('dropzone').classList.remove('drag');$('dropzone').ondrop=e=>{e.preventDefault();$('dropzone').classList.remove('drag');chooseFile(e.dataTransfer.files[0]);};
 function downloadLink(blob,name){const url=URL.createObjectURL(blob);objectURLs.push(url);const a=el('a','part-link',`↓ ${name} · ${size(blob.size)}`);a.href=url;a.download=name;return a;}
@@ -66,3 +78,4 @@ $('prepare').onclick=()=>{if(!file)return;const label=$('versionName').value.tri
  const body=`Entrada preparada por Archivo MCOC.\n\nVersión: ${label}\nArchivo: ${file.name}\nTamaño: ${file.size} bytes\n${split?`Adjuntos requeridos: ${parts.map(p=>p.name).join(', ')} y manifest.json.`:'Adjunta el APK/APKM original.'}\n\nEspera a que terminen todas las subidas antes de pulsar Publish release.`;
  const url=new URL(`https://github.com/${REPO}/releases/new`);url.search=new URLSearchParams({tag,title:label,body}).toString();$('openRelease').href=url.href;$('prepared').hidden=false;notice('');};
 view(location.hash.slice(1)||'biblioteca');
+
